@@ -1,0 +1,271 @@
+---
+title: Quick Start
+description: Get started with Samay in 5 minutes - load a model, prepare data, and make forecasts
+---
+
+## Your First Forecast in 5 Minutes
+
+This guide will walk you through making your first time-series forecast using Samay. We'll use the LPTM model for this example.
+
+<Steps>
+  <Step title="Import required libraries">
+    ```python
+    from samay.model import LPTMModel
+    from samay.dataset import LPTMDataset
+    ```
+  </Step>
+
+  <Step title="Load a pre-trained model">
+    Configure and load the LPTM model:
+    
+    ```python
+    config = {
+        "task_name": "forecasting",
+        "forecast_horizon": 192,
+        "freeze_encoder": True,   # Freeze the patch embedding layer
+        "freeze_embedder": True,  # Freeze the transformer encoder
+        "freeze_head": False,     # The linear forecasting head must be trained
+    }
+    
+    model = LPTMModel(config)
+    ```
+    
+    <Note>
+      The model will automatically download pre-trained weights from HuggingFace on first use.
+    </Note>
+  </Step>
+
+  <Step title="Prepare your dataset">
+    Load your time-series data. For this example, we'll use the ETT (Electricity Transformer Temperature) dataset:
+    
+    ```python
+    train_dataset = LPTMDataset(
+        name="ett",
+        datetime_col="date",
+        path="./data/ETTh1.csv",
+        mode="train",
+        horizon=192,
+    )
+    
+    val_dataset = LPTMDataset(
+        name="ett",
+        datetime_col="date",
+        path="./data/ETTh1.csv",
+        mode="test",
+        horizon=192,
+    )
+    ```
+    
+    <Info>
+      The dataset expects a CSV file with a datetime column and one or more value columns.
+    </Info>
+  </Step>
+
+  <Step title="Fine-tune the model (optional)">
+    For better performance on your specific dataset, fine-tune the model:
+    
+    ```python
+    finetuned_model = model.finetune(train_dataset)
+    ```
+    
+    This will train the forecasting head while keeping the pre-trained encoder frozen.
+  </Step>
+
+  <Step title="Make predictions">
+    Evaluate the model and get predictions:
+    
+    ```python
+    metrics, trues, preds, histories = model.evaluate(
+        val_dataset, 
+        task_name="forecasting"
+    )
+    
+    print(f"MSE: {metrics}")
+    ```
+  </Step>
+
+  <Step title="Visualize results">
+    Plot the forecasts against ground truth:
+    
+    ```python
+    import matplotlib.pyplot as plt
+    import numpy as np
+    
+    # Convert to numpy arrays
+    trues = np.array(trues)
+    preds = np.array(preds)
+    histories = np.array(histories)
+    
+    # Pick a random sample to visualize
+    channel_idx = np.random.randint(0, 7)
+    time_index = np.random.randint(0, trues.shape[0])
+    
+    history = histories[time_index, channel_idx, :]
+    true = trues[time_index, channel_idx, :]
+    pred = preds[time_index, channel_idx, :]
+    
+    plt.figure(figsize=(12, 4))
+    
+    # Plot history
+    plt.plot(range(len(history)), history, 
+             label="History", c="darkblue")
+    
+    # Plot ground truth and prediction
+    offset = len(history)
+    plt.plot(range(offset, offset + len(true)), true, 
+             label="Ground Truth", color="darkblue", 
+             linestyle="--", alpha=0.5)
+    plt.plot(range(offset, offset + len(pred)), pred, 
+             label="Forecast", color="red", linestyle="--")
+    
+    plt.title(f"Forecast Example (idx={time_index}, channel={channel_idx})")
+    plt.xlabel("Time")
+    plt.ylabel("Value")
+    plt.legend()
+    plt.show()
+    ```
+  </Step>
+</Steps>
+
+## Zero-Shot Forecasting Example
+
+You can also use models without fine-tuning for zero-shot forecasting:
+
+<CodeGroup>
+```python TimesFM
+from samay.model import TimesfmModel
+from samay.dataset import TimesfmDataset
+
+# Load model
+repo = "google/timesfm-1.0-200m-pytorch"
+config = {
+    "context_len": 512,
+    "horizon_len": 192,
+    "backend": "gpu",
+    "per_core_batch_size": 32,
+}
+
+model = TimesfmModel(config=config, repo=repo)
+
+# Prepare dataset
+val_dataset = TimesfmDataset(
+    name="ett", 
+    datetime_col='date', 
+    path='data/ETTh1.csv',
+    mode='test', 
+    context_len=512, 
+    horizon_len=192
+)
+
+# Zero-shot evaluation
+metrics, trues, preds, histories = model.evaluate(val_dataset)
+print(metrics)
+```
+
+```python MOIRAI
+from samay.dataset import MoiraiDataset
+from samay.model import MoiraiTSModel
+
+# Load model
+repo = "Salesforce/moirai-2.0-R-small"
+config = {
+    "context_len": 128,
+    "horizon_len": 64,
+    "num_layers": 100,
+    "model_type": "moirai2",
+    "model_size": "small"
+}
+
+model = MoiraiTSModel(repo=repo, config=config)
+
+# Prepare dataset
+test_dataset = MoiraiDataset(
+    name="ett", 
+    mode="test", 
+    path="data/ETTh1.csv", 
+    datetime_col="date", 
+    freq="h",
+    context_len=128, 
+    horizon_len=64
+)
+
+# Zero-shot forecasting
+metrics, trues, preds, histories = model.evaluate(test_dataset)
+print(metrics)
+```
+</CodeGroup>
+
+## Understanding the Outputs
+
+When you call `model.evaluate()`, you get four outputs:
+
+<ResponseField name="metrics" type="dict">
+  Dictionary containing evaluation metrics:
+  - `mse`: Mean Squared Error
+  - `mae`: Mean Absolute Error  
+  - `rmse`: Root Mean Squared Error
+  - `mape`: Mean Absolute Percentage Error
+  - `smape`: Symmetric Mean Absolute Percentage Error
+  - And more depending on the model
+</ResponseField>
+
+<ResponseField name="trues" type="numpy.ndarray">
+  Ground truth values with shape `(num_samples, num_channels, horizon_length)`
+</ResponseField>
+
+<ResponseField name="preds" type="numpy.ndarray">
+  Model predictions with shape `(num_samples, num_channels, horizon_length)`
+</ResponseField>
+
+<ResponseField name="histories" type="numpy.ndarray">
+  Historical context used for predictions with shape `(num_samples, num_channels, context_length)`
+</ResponseField>
+
+## Common Use Cases
+
+<CardGroup cols={2}>
+  <Card title="Single-step Forecasting" icon="arrow-right">
+    Predict the next time step
+  </Card>
+  <Card title="Multi-step Forecasting" icon="arrows-right">
+    Predict multiple future time steps
+  </Card>
+  <Card title="Multivariate Forecasting" icon="chart-line">
+    Handle multiple time series simultaneously
+  </Card>
+  <Card title="Transfer Learning" icon="shuffle">
+    Fine-tune on your domain-specific data
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={3}>
+  <Card title="Model Guides" icon="book" href="/models/lptm">
+    Learn about specific models in detail
+  </Card>
+  <Card title="Example Notebooks" icon="code" href="https://github.com/AdityaLab/Samay/tree/main/example">
+    Explore complete code examples
+  </Card>
+  <Card title="API Reference" icon="file-code" href="/api/models/base">
+    Detailed API documentation
+  </Card>
+</CardGroup>
+
+## Tips for Success
+
+<Tip>
+  **Start with zero-shot**: Try models without fine-tuning first to establish a baseline.
+</Tip>
+
+<Tip>
+  **Normalize your data**: Most models perform better with normalized time series.
+</Tip>
+
+<Tip>
+  **Experiment with context length**: Longer context can improve accuracy but increases computation.
+</Tip>
+
+<Tip>
+  **Monitor GPU memory**: Large models may require reducing batch size on smaller GPUs.
+</Tip>
